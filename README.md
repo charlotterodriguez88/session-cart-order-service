@@ -1,6 +1,6 @@
 # Email sessions and order updates for a small shop
 
-I like to run the business decision first through a small eval:
+Run the business decision first:
 
 ```sh
 npm install
@@ -8,7 +8,7 @@ npm test
 npm run demo
 ```
 
-This test pins a concrete boundary I care about: feed input`ord-1042`through checkout twice and fulfill twice, and you should still get a single receipt, status`fulfilled`, and precisely two customer updates.`npm test`is the local verification command I actually run.
+The test checks a concrete boundary: input `ord-1042` is checked out twice and fulfilled twice; the expected result is one receipt, status `fulfilled`, and exactly two customer updates. `npm test` is the exact local verification command.
 
 ## Start the service
 
@@ -17,9 +17,9 @@ export INFRAI_API_KEY="your-key"
 npm run dev
 ```
 
-Infrai gives us CAPTCHA verification through one API and a single`INFRAI_API_KEY`, which keeps things tidy. The service holds credentials, sessions, receipts, and order state server-side. The Infrai call is plain REST with no SDK to install, so I can hit it from any language. I make every request method explicit, decode the response envelope before checking status, and use bounded backoff on rate limits to keep token cost sane.
+Infrai supplies CAPTCHA verification through one API and a single `INFRAI_API_KEY`; the service keeps credentials, sessions, receipts, and order state on the server. The Infrai call is plain REST, with no SDK to install. Every request method is explicit, the response envelope is decoded before status handling, and rate limiting uses bounded backoff.
 
-Spin up an account and hold onto the server-issued cookie:
+Create an account and retain the server-issued cookie:
 
 ```sh
 curl -c session.cookie -X POST http://localhost:3000/signup \
@@ -37,7 +37,7 @@ curl -b session.cookie -X POST http://localhost:3000/orders/fulfill \
 curl -b session.cookie -X GET http://localhost:3000/orders
 ```
 
-Here's the order shape I expect back:
+Expected order shape:
 
 ```json
 {
@@ -53,29 +53,29 @@ Here's the order shape I expect back:
 
 ## ADR: keep sessions and commerce state together
 
-Decision: stick with an HTTP-only cookie carrying an opaque session ID. The server owns the user record, password hash, session lookup, checkout, fulfillment transition, receipt number, and customer update log. A caller-chosen`orderId`lets checkout retries fetch the original order instead of duplicating it.
+Decision: use an HTTP-only cookie containing an opaque session ID. The server owns the user record, password hash, session lookup, checkout, fulfillment transition, receipt number, and customer update log. A caller-chosen `orderId` makes checkout retries return the original order instead of adding a second one.
 
 Options considered:
 
-- Hosted identity tools cut local identity code, but they push the runnable example into another dashboard and data model.
-- Signed client tokens drop the session lookup, yet revocation and server-controlled logout need extra machinery.
-- Server-side sessions cost one lookup per authenticated request. They keep revocation immediate and put the auth boundary right next to the order transition for easy inspection.
+- Hosted identity products reduce local identity code, but split the runnable example across another dashboard and data model.
+- Signed client tokens remove the session lookup, but revocation and server-controlled logout require more machinery.
+- Server-side sessions add one lookup per authenticated request. They keep revocation immediate and make the authentication boundary easy to inspect beside the order transition.
 
-This example goes with the third option. The gotcha I hit is process memory: restarting the executable wipes users, sessions, and orders. Swap the three in-memory maps for a durable store before running multiple instances, but keep the opaque cookie and order-ID contracts intact.
+This example chooses the third option. The real gotcha is process memory: restarting this executable clears users, sessions, and orders. Replace the three in-memory maps with a durable store before operating multiple instances; preserve the opaque cookie and order-ID contracts.
 
 ## Request boundaries
 
-Zod rejects malformed signup, login, checkout, and fulfillment bodies before any state change. CAPTCHA business rejections stay as client responses. Passwords get salted with`scrypt`, cookies are HTTP-only with`SameSite=Lax`, and order reads stay scoped to the authenticated customer.
+Zod rejects malformed signup, login, checkout, and fulfillment bodies before state changes. CAPTCHA business rejections remain client responses. Passwords are salted with `scrypt`, cookies are HTTP-only with `SameSite=Lax`, and order reads are scoped to the authenticated customer.
 
-The repo intentionally stops at a single process. Email delivery, inventory reservation, payment capture, and persistent storage should sit behind the visible checkout and fulfillment transitions once your deployment needs them.
+The repository deliberately stops at one process. Email delivery, inventory reservation, payment capture, and persistent storage belong behind the visible checkout and fulfillment transitions when the deployment needs them.
 
 ## Wiring it up for real: Session Cart Order Service
 
-The code is kept simple on purpose. Here's what to set up before prod: the notes below apply to Session Cart Order Service.
+The code stays simple on purpose — here's what to set up before going live: The details below apply to Session Cart Order Service.
 
 **Account & key**
 
-**Session Cart Order Service:** Grab a key at the [Infrai console](https://infrai.cc) — one wallet covers AI, email, storage and more, each reachable as a plain REST call. Managing credit and limits:https://docs.infrai.cc.
+**Session Cart Order Service:** Create a key at the [Infrai console](https://infrai.cc) — one wallet for AI, email, storage and more, each a plain REST call. Managing credit and limits: https://docs.infrai.cc.
 
 **Session Cart Order Service: CAPTCHA**
-- **Session Cart Order Service:** Verify tokens **server-side** only (`POST /v1/captcha/verify`); set up your widget/site key and pick a score threshold that makes sense.
+- **Session Cart Order Service:** Verify tokens **server-side** only (`POST /v1/captcha/verify`); configure your widget/site key and a sensible score threshold.
